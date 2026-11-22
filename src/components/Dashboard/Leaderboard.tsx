@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpRight, Crown, Play, RefreshCw, Search, SkipForward } from 'lucide-react';
+import { ArrowUpRight, RefreshCw, Search, Trophy } from 'lucide-react';
 import './podium.css';
 import { Link } from 'react-router-dom';
 import { auth, collection, db, getDocs, limit, orderBy, query, where } from '../../lib/local';
@@ -34,63 +34,53 @@ const getInitials = (user: LeaderboardUser) =>
     .toUpperCase();
 
 const getLevel = (xp = 0) => Math.floor(xp / 100) + 1;
+// Progress toward the next level: levels are every 100 XP.
+const getLevelProgress = (xp = 0) => Math.min(99, Math.max(0, Math.floor(xp % 100)));
 
 const Avatar = ({ user }: { user: LeaderboardUser }) => <span className="ranks-avatar" aria-hidden="true">
   {user.photoUrl ? <img alt="" src={user.photoUrl} /> : getInitials(user)}
 </span>;
 
-const medals = ['Gold', 'Silver', 'Bronze'];
+function ProgressRing({ percent }: { percent: number }) {
+  const radius = 15.5;
+  const circumference = 2 * Math.PI * radius;
+  return <span className="rank-ring" role="img" aria-label={`${percent}% of the way to the next level`}>
+    <svg viewBox="0 0 36 36" aria-hidden="true">
+      <circle className="rank-ring-track" cx="18" cy="18" r={radius} />
+      <circle
+        className="rank-ring-fill"
+        cx="18"
+        cy="18"
+        r={radius}
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - percent / 100)}
+      />
+    </svg>
+    <span className="rank-ring-label">{percent}%</span>
+  </span>;
+}
 
-function PodiumShow({ leaders, ranked, answers }: { leaders: LeaderboardUser[]; ranked: number; answers: number }) {
-  const [selected, setSelected] = useState(0);
-  const [playing, setPlaying] = useState(false);
-  const place = Math.min(selected, Math.max(leaders.length - 1, 0));
-  const player = leaders[place];
-
-  useEffect(() => {
-    if (!playing) return;
-    const timer = window.setTimeout(() => {
-      if (place > 0) setSelected(place - 1);
-      else setPlaying(false);
-    }, 1250);
-    return () => window.clearTimeout(timer);
-  }, [playing, place]);
-
-  function focusPlace(index: number) { setPlaying(false); setSelected(index); }
-  function ceremony() {
-    if (playing) { focusPlace(0); return; }
-    setSelected(leaders.length - 1);
-    setPlaying(true);
-  }
-
-  return <section className="podium-theatre" aria-labelledby="podium-title" data-spotlight={place + 1} data-playing={playing}>
-    <header className="podium-heading"><div><p className="ranks-kicker">Acadex honours · All-time XP</p><h1 id="podium-title">The Podium</h1></div>
-      {player && <button type="button" className="ceremony-button" onClick={ceremony}>
-        {playing ? <SkipForward size={16}/> : <Play size={15}/>}{playing ? 'Skip reveal' : 'Play ceremony'}
-      </button>}
-    </header>
-    <ol className="podium-stage" aria-label="Top three by experience points">
-      {[0, 1, 2].map(i => {
-        const user = leaders[i];
-        const face = <><span className="podium-rim" aria-hidden="true"/>
-          {user && <span className="medal-portrait" aria-hidden="true"><Avatar user={user}/></span>}
-          <span className="podium-place" aria-hidden="true">{i === 0 && <Crown size={18}/>} {['I','II','III'][i]}</span>
-          <strong className="podium-etch">{user ? getDisplayName(user) : 'Unclaimed'}</strong><small>{user ? `${numberFormatter.format(user.xp || 0)} XP` : 'Open place'}</small></>;
-        return <li key={i} className="podium-step" data-place={i+1} data-empty={!user} data-lit={!!user && i === place}>
-          {user ? <Link className="podium-crystal" to={`/profile/${user.id}`} aria-label={`Rank ${i+1}: ${getDisplayName(user)}, ${user.xp || 0} XP. View profile.`}>{face}</Link>
-            : <div className="podium-crystal" aria-label={`Place ${i+1} unclaimed`}>{face}</div>}
-        </li>;
-      })}
-    </ol>
-    {player && <div className="spotlight-strip">
-      <div className="spotlight-copy" aria-live="polite" aria-atomic="true"><div key={player.id}>
-        <small>{medals[place]} spotlight</small><strong>{getDisplayName(player)}</strong>
-        <p>Level {getLevel(player.xp)} · {numberFormatter.format(player.totalQuizzesPlayed || 0)} quizzes · {numberFormatter.format(player.totalQuestionsAttended || 0)} questions answered</p>
-      </div></div>
-      <div className="spotlight-picker" role="group" aria-label="Spotlight a medallist">{leaders.map((u,i) => <button type="button" key={u.id} aria-pressed={place===i} aria-label={`Spotlight ${medals[i]}: ${getDisplayName(u)}`} onClick={()=>focusPlace(i)}>{['I','II','III'][i]}</button>)}</div>
-    </div>}
-    <div className="podium-ledger"><span>{numberFormatter.format(ranked)} ranked</span><span>{numberFormatter.format(answers)} answers logged</span></div>
-  </section>;
+function Podium({ leaders }: { leaders: LeaderboardUser[] }) {
+  // Display order: 2nd place, 1st place, 3rd place.
+  const order = [1, 0, 2];
+  return <ol className="podium" aria-label="Top three learners by XP">
+    {order.map((index) => {
+      const user = leaders[index];
+      const place = index + 1;
+      const figure = <>
+        {place === 1 && <Trophy className="podium-trophy" size={30} fill="currentColor" aria-hidden="true" />}
+        {user
+          ? <Link className="podium-avatar" to={`/profile/${user.id}`} aria-label={`Rank ${place}: ${getDisplayName(user)}, ${numberFormatter.format(user.xp || 0)} XP. View profile.`}><Avatar user={user} /></Link>
+          : <span className="podium-avatar podium-avatar--empty" aria-hidden="true">?</span>}
+        <strong className="podium-name">{user ? getDisplayName(user) : 'Unclaimed'}</strong>
+        <span className="podium-pill">{user ? `${numberFormatter.format(user.xp || 0)} XP` : 'Open place'}</span>
+      </>;
+      return <li key={place} className="podium-slot" data-place={place} data-empty={!user}>
+        <div className="podium-figure">{figure}</div>
+        <div className="podium-block" aria-hidden="true"><span>{place}</span></div>
+      </li>;
+    })}
+  </ol>;
 }
 
 export default function Leaderboard() {
@@ -161,6 +151,9 @@ export default function Leaderboard() {
   }, [grade, overallRanking, search, sortMode]);
 
   const topThree = overallRanking.slice(0, 3);
+  const podiumIds = useMemo(() => new Set(topThree.map((user) => user.id)), [topThree]);
+  // The podium already shows the top three; the list continues from 4th place.
+  const listedUsers = visibleUsers.filter((user) => !podiumIds.has(user.id));
   const totalQuestions = overallRanking.reduce((sum, user) => sum + (user.totalQuestionsAttended || 0), 0);
   const hasFilters = Boolean(search.trim()) || grade !== 'all' || sortMode !== 'xp';
   const currentUserId = auth.currentUser?.uid;
@@ -179,28 +172,55 @@ export default function Leaderboard() {
   if (loading) return <p className="ranks-status" role="status">Reading the league standings…</p>;
 
   return <div className="ranks-board">
-    {(!error || overallRanking.length > 0) && <PodiumShow leaders={topThree} ranked={overallRanking.length} answers={totalQuestions} />}
-    {error && <div className="ranks-status" role="alert">{error} <button disabled={refreshing} onClick={() => void loadLeaderboard(true)}>Retry</button></div>}
-    {(!error || overallRanking.length > 0) && <>
-      <section className="podium-personal" aria-labelledby="personal-place"><div><h2 id="personal-place" className="ranks-kicker">Your standing</h2><strong>{myRank ? `#${myRank}` : 'Unranked'}</strong></div>
-        <div>{self && <b>Level {getLevel(self.xp)} · {num(self.xp)} XP</b>}
-          <p>{ahead && self ? `${num((ahead.xp || 0) - (self.xp || 0) + 1)} more XP to beat ${getDisplayName(ahead)}’s score.` : myRank === 1 ? 'You hold first place.' : 'The board lists up to 100 ranked profiles.'}</p></div>
-        {self && <Link to={`/profile/${self.id}`} aria-label="Open my record"><ArrowUpRight size={20}/></Link>}
-      </section>
-      <section className="ranks-register" aria-labelledby="register-title">
-        <div className="ranks-register-title"><div><p className="ranks-kicker">League directory</p><h2 id="register-title">All standings</h2></div>
-          <button className="ranks-refresh" disabled={refreshing} onClick={() => void loadLeaderboard(true)}><RefreshCw size={16} className={refreshing ? 'animate-spin' : ''}/>{refreshing ? 'Refreshing…' : 'Refresh'}</button></div>
-        <div className="ranks-tools">
-          <label className="ranks-search"><Search size={17}/><input type="search" value={search} onChange={e=>setSearch(e.target.value)} aria-label="Search learners" placeholder="Name or username"/></label>
-          <select value={grade} onChange={e=>setGrade(e.target.value)} aria-label="Filter by grade"><option value="all">All grades</option>{grades.map(g=><option key={g} value={g}>Grade {g}</option>)}</select>
-          <select value={sortMode} onChange={e=>setSortMode(e.target.value as SortMode)} aria-label="Sort standings"><option value="xp">Highest XP</option><option value="quizzes">Most quizzes</option><option value="name">Name A–Z</option></select>
+    {(!error || overallRanking.length > 0) && <section className="ranks-panel" aria-labelledby="ranks-title">
+      <header className="ranks-head">
+        <div>
+          <p className="ranks-kicker">Acadex honours · All-time XP</p>
+          <h1 id="ranks-title">Ranks</h1>
         </div>
-        <div className="ranks-count"><span role="status">Showing {visibleUsers.length} of {overallRanking.length}</span>{hasFilters && <button onClick={clearFilters}>Reset filters</button>}</div>
-        {visibleUsers.length ? <table className="ranks-table"><thead><tr><th scope="col">Rank</th><th scope="col">Learner</th><th scope="col" className="ranks-rounds">Quizzes</th><th scope="col">XP</th></tr></thead>
-          <tbody>{visibleUsers.map(u=><tr key={u.id} data-self={u.id === self?.id}><td>#{rankById.get(u.id)}</td>
-            <td><Link to={`/profile/${u.id}`}><Avatar user={u}/><span className="ranks-identity"><strong>{getDisplayName(u)}{u.id === self?.id && <small> · You</small>}</strong><span>@{u.username || 'learner'}{u.grade ? ` · Grade ${u.grade}` : ''}</span></span></Link></td>
-            <td className="ranks-rounds">{num(u.totalQuizzesPlayed)}</td><td>{num(u.xp)}</td></tr>)}</tbody></table> : <p className="ranks-empty">{hasFilters ? 'No learners match these filters.' : 'No standings to display yet.'}</p>}
-      </section>
-    </>}
+        <button className="ranks-refresh" disabled={refreshing} onClick={() => void loadLeaderboard(true)}>
+          <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />{refreshing ? 'Refreshing…' : 'Refresh'}
+        </button>
+      </header>
+
+      {overallRanking.length > 0 && <Podium leaders={topThree} />}
+
+      <div className="ranks-tools">
+        <label className="ranks-search"><Search size={17} /><input type="search" value={search} onChange={e => setSearch(e.target.value)} aria-label="Search learners" placeholder="Name or username" /></label>
+        <select value={grade} onChange={e => setGrade(e.target.value)} aria-label="Filter by grade"><option value="all">All grades</option>{grades.map(g => <option key={g} value={g}>Grade {g}</option>)}</select>
+        <div className="ranks-segment" role="group" aria-label="Sort standings">
+          {([['xp', 'XP'], ['quizzes', 'Quizzes'], ['name', 'Name']] as const).map(([mode, label]) => (
+            <button key={mode} type="button" aria-pressed={sortMode === mode} onClick={() => setSortMode(mode)}>{label}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="ranks-count">
+        <span role="status">Showing {listedUsers.length} of {overallRanking.length} ranked</span>
+        <span>{num(totalQuestions)} answers logged</span>
+        {hasFilters && <button onClick={clearFilters}>Reset filters</button>}
+      </div>
+
+      {listedUsers.length ? <ol className="rank-list">
+        {listedUsers.map(u => <li key={u.id} className="rank-row" data-self={u.id === self?.id}>
+          <span className="rank-number" aria-label={`Rank ${rankById.get(u.id)}`}>{rankById.get(u.id)}.</span>
+          <Avatar user={u} />
+          <span className="rank-identity">
+            <strong>{getDisplayName(u)}{u.id === self?.id && <small> · You</small>}</strong>
+            <span>@{u.username || 'learner'}{u.grade ? ` · Grade ${u.grade}` : ''} · Level {getLevel(u.xp)}</span>
+          </span>
+          <span className="rank-xp">{num(u.xp)} XP</span>
+          <ProgressRing percent={getLevelProgress(u.xp)} />
+          <Link className="rank-open" to={`/profile/${u.id}`} aria-label={`View ${getDisplayName(u)}'s profile`}><ArrowUpRight size={18} /></Link>
+        </li>)}
+      </ol> : <p className="ranks-empty">{overallRanking.length === 0 ? 'No standings yet — be the first to earn XP.' : hasFilters ? 'No learners match these filters.' : 'Everyone is on the podium.'}</p>}
+    </section>}
+    {error && <div className="ranks-status" role="alert">{error} <button disabled={refreshing} onClick={() => void loadLeaderboard(true)}>Retry</button></div>}
+    {(!error || overallRanking.length > 0) && <section className="podium-personal" aria-labelledby="personal-place">
+      <div><h2 id="personal-place" className="ranks-kicker">Your standing</h2><strong>{myRank ? `#${myRank}` : 'Unranked'}</strong></div>
+      <div>{self && <b>Level {getLevel(self.xp)} · {num(self.xp)} XP</b>}
+        <p>{ahead && self ? `${num((ahead.xp || 0) - (self.xp || 0) + 1)} more XP to beat ${getDisplayName(ahead)}’s score.` : myRank === 1 ? 'You hold first place.' : 'The board lists up to 100 ranked profiles.'}</p></div>
+      {self && <Link to={`/profile/${self.id}`} aria-label="Open my record"><ArrowUpRight size={20} /></Link>}
+    </section>}
   </div>;
 }
